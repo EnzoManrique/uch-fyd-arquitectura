@@ -6,7 +6,7 @@
  * El frontend jamás se comunica directamente con servicio-identidad ni con servicio-ventas.
  */
 
-const GATEWAY_URL = 'http://localhost:8088';
+const GATEWAY_URL = 'https://uch-fyd-gateway.onrender.com';
 const CLAVE_SESION = 'uch_fyd_sesion_v1';
 
 /**
