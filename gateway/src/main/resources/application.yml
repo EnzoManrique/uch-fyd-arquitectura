@@ -43,8 +43,9 @@ gateway:
   jwks:
     uri: ${JWKS_URI:http://servicio-identidad:3001/.well-known/jwks.json}
     cache-ttl-segundos: 300
-    connect-timeout-ms: 2000
-    read-timeout-ms: 2000
+    # Timeouts de 60 s para tolerar cold starts (~50 s) de servicio-identidad en Render Free
+    connect-timeout-ms: ${JWKS_CONNECT_TIMEOUT_MS:60000}
+    read-timeout-ms: ${JWKS_READ_TIMEOUT_MS:60000}
   rate-limit:
     # Cupo configurable para crear pedidos (por IP de origen). Por defecto 20/30s para permitir
     # demostrar concurrencia (15 simultáneos) y también Rate Limiting (>20 -> 429 + Retry-After).

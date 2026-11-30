@@ -49,8 +49,9 @@ ventas:
   jwks:
     uri: ${JWKS_URI:http://servicio-identidad:3001/.well-known/jwks.json}
     cache-ttl-segundos: 300
-    connect-timeout-ms: 2000
-    read-timeout-ms: 2000
+    # Timeouts de 60 s para tolerar cold starts (~50 s) de servicio-identidad en Render Free
+    connect-timeout-ms: ${JWKS_CONNECT_TIMEOUT_MS:60000}
+    read-timeout-ms: ${JWKS_READ_TIMEOUT_MS:60000}
   ia:
     api-key: ${AI_API_KEY:}
     model: ${AI_MODEL:gemini-2.5-flash}

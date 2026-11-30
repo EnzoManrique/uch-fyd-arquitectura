@@ -20,6 +20,7 @@ import java.net.http.HttpResponse;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,9 +29,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * Cliente JWKS con caché local y Circuit Breaker de Resilience4j (ADR 4).
  *
  * - Clave en caché y dentro del TTL: se usa directo, sin tráfico hacia Identidad.
- * - Si hay que refrescar, la llamada a /.well-known/jwks.json pasa por el Circuit Breaker.
- * - Si Identidad cae o el circuito está OPEN, se usa la última clave guardada (las compras siguen).
- * - Si no hay ninguna clave en caché, devuelve vacío y el filtro responde 401.
+ * - Recarga bajo demanda: si la caché está vacía (0 claves), falta el kid solicitado o venció
+ *   el TTL, vuelve a consultar /.well-known/jwks.json antes de rechazar el token.
+ * - El timestamp de actualización (TTL) solo avanza cuando se obtiene al menos una clave válida.
+ * - Si Identidad cae o el circuito está OPEN y hay clave en caché, se usa el fallback local.
+ * - Si no hay ninguna clave en caché tras intentar refrescar, devuelve vacío y el filtro responde 401.
  *
  * Nota: las llamadas son bloqueantes, por eso el filtro JWT las ejecuta en un scheduler
  * aparte (boundedElastic) para no frenar el event loop reactivo de Netty.
@@ -48,18 +51,20 @@ public class JwksClienteService {
 
     // Caché local de claves públicas RSA indexadas por "kid"
     private final Map<String, RSAPublicKey> cacheClaves = new ConcurrentHashMap<>();
+    private final Object bloqueoRefresco = new Object();
     private volatile Instant ultimaActualizacion = Instant.EPOCH;
 
     public JwksClienteService(
             @Value("${gateway.jwks.uri}") String jwksUri,
             @Value("${gateway.jwks.cache-ttl-segundos:300}") long cacheTtlSegundos,
-            @Value("${gateway.jwks.connect-timeout-ms:2000}") long connectTimeoutMs,
-            @Value("${gateway.jwks.read-timeout-ms:2000}") long readTimeoutMs) {
+            @Value("${gateway.jwks.connect-timeout-ms:60000}") long connectTimeoutMs,
+            @Value("${gateway.jwks.read-timeout-ms:60000}") long readTimeoutMs) {
         this.jwksUri = jwksUri;
         this.cacheTtlSegundos = cacheTtlSegundos;
         this.readTimeout = Duration.ofMillis(readTimeoutMs);
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(connectTimeoutMs))
+                .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
 
         // Si 50% de las últimas 5 llamadas fallan (mínimo 3), el circuito se abre 30 s
@@ -79,33 +84,74 @@ public class JwksClienteService {
     @EventListener(ApplicationReadyEvent.class)
     public void precargarClavesAlIniciar() {
         try {
-            refrescarConCircuitBreaker();
+            synchronized (bloqueoRefresco) {
+                if (cacheClaves.isEmpty()) {
+                    refrescarConCircuitBreaker(false);
+                }
+            }
         } catch (Exception ex) {
             log.warn("No se pudo precargar JWKS al iniciar (se reintentará bajo demanda): {}", ex.getMessage());
         }
     }
 
     public Optional<RSAPublicKey> obtenerClavePublica(String kid) {
-        boolean cacheVigente = Instant.now().isBefore(ultimaActualizacion.plusSeconds(cacheTtlSegundos));
-
-        // 1. Fast-path: clave en caché y dentro del TTL
-        if (cacheVigente) {
+        // 1. Fast-path: caché con claves, dentro del TTL y contiene el kid solicitado
+        if (estaCacheVigente()) {
             Optional<RSAPublicKey> enCache = buscarEnCache(kid);
             if (enCache.isPresent()) {
                 return enCache;
             }
         }
-        // 2. Refrescar protegido por Circuit Breaker
-        refrescarConCircuitBreaker();
+
+        // 2. Recarga bajo demanda (lazy/on-demand refresh):
+        //    Se dispara si la caché está vacía (0 claves), no contiene el kid o venció el TTL.
+        //    Sincronizamos el refresco para evitar múltiples llamadas simultáneas durante un cold start.
+        synchronized (bloqueoRefresco) {
+            boolean cacheVacia = cacheClaves.isEmpty();
+            Optional<RSAPublicKey> enCache = buscarEnCache(kid);
+            boolean faltaKid = enCache.isEmpty();
+
+            if (!cacheVacia && !faltaKid && estaCacheVigente()) {
+                return enCache;
+            }
+
+            if (cacheVacia || faltaKid) {
+                log.info("Recarga JWKS bajo demanda: caché vacía={} ({} claves), kid '{}' presente={}.",
+                        cacheVacia, cacheClaves.size(), kid, !faltaKid);
+            }
+
+            refrescarConCircuitBreaker(cacheVacia);
+        }
+
         // 3. Lo que haya en caché (actualizado, o el último valor conocido si Identidad cayó)
         return buscarEnCache(kid);
     }
 
-    private void refrescarConCircuitBreaker() {
+    private boolean estaCacheVigente() {
+        return !cacheClaves.isEmpty()
+                && !ultimaActualizacion.equals(Instant.EPOCH)
+                && Instant.now().isBefore(ultimaActualizacion.plusSeconds(cacheTtlSegundos));
+    }
+
+    private void refrescarConCircuitBreaker(boolean cacheVacia) {
         try {
             circuitBreaker.executeRunnable(this::descargarYActualizar);
         } catch (CallNotPermittedException ex) {
-            log.warn("Circuit Breaker JWKS ABIERTO. Usando caché local ({} claves).", cacheClaves.size());
+            // Si el circuito está OPEN pero la caché tiene 0 claves (ej. fallos durante cold start inicial),
+            // intentamos una recarga directa bajo demanda antes de rechazar el token con 401.
+            if (cacheVacia) {
+                log.warn("Circuit Breaker JWKS ABIERTO con 0 claves en caché. Reintentando descarga directa en {}...",
+                        jwksUri);
+                try {
+                    descargarYActualizar();
+                    circuitBreaker.reset();
+                } catch (Exception recargaEx) {
+                    log.warn("Falló la recarga directa de JWKS en {} ({}). Caché sigue vacía (0 claves).",
+                            jwksUri, recargaEx.getMessage());
+                }
+            } else {
+                log.warn("Circuit Breaker JWKS ABIERTO. Usando caché local ({} claves).", cacheClaves.size());
+            }
         } catch (Exception ex) {
             log.warn("Error al consultar JWKS en {} ({}). Usando caché local ({} claves).",
                     jwksUri, ex.getMessage(), cacheClaves.size());
@@ -125,18 +171,23 @@ public class JwksClienteService {
             }
 
             JWKSet jwkSet = JWKSet.parse(response.body());
-            int cargadas = 0;
+            Map<String, RSAPublicKey> nuevasClaves = new HashMap<>();
             for (JWK jwk : jwkSet.getKeys()) {
                 if (jwk instanceof RSAKey rsaKey && rsaKey.getKeyID() != null && !rsaKey.getKeyID().isBlank()) {
-                    cacheClaves.put(rsaKey.getKeyID(), rsaKey.toRSAPublicKey());
-                    cargadas++;
+                    RSAPublicKey clavePublica = rsaKey.toRSAPublicKey();
+                    if (clavePublica != null) {
+                        nuevasClaves.put(rsaKey.getKeyID(), clavePublica);
+                    }
                 }
             }
-            if (cargadas == 0) {
+            if (nuevasClaves.isEmpty()) {
                 throw new IllegalStateException("El JWKS recibido no contiene claves públicas RSA válidas");
             }
+
+            // Actualizar caché y TTL únicamente cuando la descarga trajo al menos una clave pública válida
+            cacheClaves.putAll(nuevasClaves);
             ultimaActualizacion = Instant.now();
-            log.info("JWKS actualizado desde {} ({} claves RSA en caché)", jwksUri, cargadas);
+            log.info("JWKS actualizado desde {} ({} claves RSA en caché)", jwksUri, cacheClaves.size());
         } catch (RuntimeException ex) {
             throw ex;
         } catch (Exception ex) {
