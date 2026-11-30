@@ -3,6 +3,7 @@ package com.uchfyd.ventas.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -40,12 +41,14 @@ public class GeminiClient {
     ) {
         this.objectMapper = objectMapper;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
-        this.modelo = modelo;
+        this.modelo = normalizarModelo(modelo);
+        String baseLimpia = (baseUrl == null ? "https://generativelanguage.googleapis.com" : baseUrl.trim())
+                .replaceAll("/+$", "");
         // Timeouts: el Gateway corta a los 15s, así que Ventas debe rendirse antes (10s).
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeoutMs);
         factory.setReadTimeout(readTimeoutMs);
-        this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.restClient = RestClient.builder().baseUrl(baseLimpia).requestFactory(factory).build();
     }
 
     public boolean estaConfigurado() {
@@ -57,15 +60,15 @@ public class GeminiClient {
         if (!estaConfigurado()) {
             throw new IaNoDisponibleException("AI_API_KEY no configurada", null);
         }
-        // responseMimeType=application/json obliga a Gemini a responder JSON puro.
+        // Formato oficial de Google AI Studio: {"contents": [{"parts": [{"text": "..."}]}]}
         Map<String, Object> cuerpo = Map.of(
-                "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
-                "generationConfig", Map.of("responseMimeType", "application/json", "temperature", 0.2)
+                "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt))))
         );
         try {
             JsonNode respuesta = restClient.post()
                     .uri("/v1beta/models/{modelo}:generateContent", modelo)
-                    .header("x-goog-api-key", apiKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("X-goog-api-key", apiKey)
                     .body(cuerpo)
                     .retrieve()
                     .body(JsonNode.class);
@@ -80,6 +83,21 @@ public class GeminiClient {
         } catch (Exception e) {
             throw new IaNoDisponibleException("Falla al consultar Gemini: " + e.getClass().getSimpleName(), e);
         }
+    }
+
+    /** Limpia espacios y evita duplicar el prefijo "models/" si viene incluido en AI_MODEL. */
+    private static String normalizarModelo(String modelo) {
+        String limpio = modelo == null ? "" : modelo.trim();
+        while (limpio.startsWith("/")) {
+            limpio = limpio.substring(1);
+        }
+        if (limpio.startsWith("models/")) {
+            limpio = limpio.substring("models/".length());
+        }
+        if (limpio.endsWith(":generateContent")) {
+            limpio = limpio.substring(0, limpio.length() - ":generateContent".length());
+        }
+        return limpio.isEmpty() ? "gemini-2.5-flash" : limpio;
     }
 
     /** Por si el modelo envuelve el JSON en ```json ... ``` */
