@@ -1,0 +1,61 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: gateway
+  cloud:
+    gateway:
+      httpclient:
+        connect-timeout: 2000
+        response-timeout: 15s
+      # Ruteo por contrato (ADR 7) usando el DNS interno de Docker Compose
+      routes:
+        - id: identidad
+          uri: ${IDENTIDAD_URL:http://servicio-identidad:3001}
+          predicates:
+            - Path=/v1/auth/**,/v1/usuarios/**
+        - id: ventas
+          uri: ${VENTAS_URL:http://servicio-ventas:8081}
+          predicates:
+            - Path=/v1/articulos/**,/v1/pedidos/**,/v1/asistente/**
+
+# Logs estructurados en JSON (nativo en Spring Boot 3.4) con requestId como par clave-valor
+logging:
+  structured:
+    format:
+      console: logstash
+  level:
+    root: INFO
+    com.uchfyd.gateway: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+# Configuración propia del Gateway
+gateway:
+  jwks:
+    uri: ${JWKS_URI:http://servicio-identidad:3001/.well-known/jwks.json}
+    cache-ttl-segundos: 300
+    connect-timeout-ms: 2000
+    read-timeout-ms: 2000
+  rate-limit:
+    # Cupo configurable para crear pedidos (por IP de origen). Por defecto 20/30s para permitir
+    # demostrar concurrencia (15 simultáneos) y también Rate Limiting (>20 -> 429 + Retry-After).
+    pedidos-max: ${RATE_LIMIT_PEDIDOS_MAX:20}
+    pedidos-ventana-segundos: ${RATE_LIMIT_PEDIDOS_VENTANA:30}
+    # Cupo general para el resto de las rutas
+    general-max: ${RATE_LIMIT_GENERAL_MAX:300}
+    general-ventana-segundos: ${RATE_LIMIT_GENERAL_VENTANA:60}
+  cache:
+    ttl-segundos: 15
+    ttl-maximo-segundos: 300
+    max-entradas: 200
+  cors:
+    origenes-permitidos: ${CORS_ORIGENES:*}

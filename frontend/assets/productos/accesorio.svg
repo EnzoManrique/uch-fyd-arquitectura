@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 140" fill="none">
+  <rect x="6" y="6" width="188" height="128" rx="12" fill="#0F172A" stroke="#334155" stroke-width="1.5"/>
+  <!-- Codo 90 grados (izquierda) -->
+  <path d="M40 108 L40 62 C40 44 54 32 72 32 L106 32 L106 60 L74 60 C70 60 68 62 68 66 L68 108 Z" fill="#1E293B" stroke="#94A3B8" stroke-width="2.2" stroke-linejoin="round"/>
+  <!-- Bridas del codo -->
+  <rect x="35" y="102" width="38" height="10" rx="3" fill="#334155" stroke="#F59E0B" stroke-width="1.8"/>
+  <rect x="100" y="27" width="10" height="38" rx="3" fill="#334155" stroke="#F59E0B" stroke-width="1.8"/>
+  <!-- Línea de flujo interno -->
+  <path d="M54 96 L54 62 C54 52 62 46 72 46 L94 46" stroke="#22D3EE" stroke-width="2.2" stroke-dasharray="5 4" stroke-linecap="round"/>
+  <!-- Accesorio Te / Cupla (derecha) -->
+  <path d="M120 74 L172 74 L172 98 L156 98 L156 112 L136 112 L136 98 L120 98 Z" fill="#1E293B" stroke="#94A3B8" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="116" y="71" width="8" height="30" rx="2" fill="#334155" stroke="#22D3EE" stroke-width="1.5"/>
+  <rect x="168" y="71" width="8" height="30" rx="2" fill="#334155" stroke="#22D3EE" stroke-width="1.5"/>
+  <rect x="133" y="108" width="26" height="8" rx="2" fill="#334155" stroke="#F59E0B" stroke-width="1.5"/>
+  <!-- Símbolo 90° -->
+  <path d="M84 82 L84 68 L98 68" stroke="#F59E0B" stroke-width="1.6"/>
+  <text x="90" y="96" fill="#94A3B8" font-family="monospace" font-size="10" font-weight="700">90°</text>
+</svg>

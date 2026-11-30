@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 140" fill="none">
+  <rect x="6" y="6" width="188" height="128" rx="12" fill="#0F172A" stroke="#334155" stroke-width="1.5"/>
+  <!-- Roseta de pared -->
+  <rect x="30" y="52" width="14" height="44" rx="4" fill="#334155" stroke="#94A3B8" stroke-width="2"/>
+  <!-- Cuerpo de la canilla / surtidor -->
+  <path d="M44 64 L118 64 C136 64 148 75 148 92 L148 98 L124 98 L124 92 C124 87 120 84 114 84 L44 84 Z" fill="#1E293B" stroke="#94A3B8" stroke-width="2.2" stroke-linejoin="round"/>
+  <!-- Pico roscado para manguera -->
+  <rect x="122" y="98" width="28" height="8" rx="2" fill="#334155" stroke="#F59E0B" stroke-width="1.8"/>
+  <!-- Eje y volante superior -->
+  <rect x="78" y="44" width="18" height="20" rx="2" fill="#334155" stroke="#94A3B8" stroke-width="2"/>
+  <rect x="58" y="32" width="58" height="12" rx="6" fill="#F59E0B"/>
+  <circle cx="87" cy="38" r="3" fill="#0F172A"/>
+  <!-- Gotas de agua cian -->
+  <path d="M136 112 C136 112 143 120 143 124 C143 127.8 139.9 131 136 131 C132.1 131 129 127.8 129 124 C129 120 136 112 136 112 Z" fill="#22D3EE"/>
+  <circle cx="152" cy="118" r="2.5" fill="#22D3EE" opacity="0.7"/>
+</svg>

@@ -1,0 +1,537 @@
+openapi: 3.0.3
+info:
+  title: UCH-FyD - Servicio de Identidad API
+  version: 1.0.0
+  description: >
+    Contrato OpenAPI 3 del Servicio de Identidad (Node.js + MongoDB, Restricción R1)
+    para el sistema distribuido UCH-FyD (Ferretería Mayorista).
+    Gestiona registro de usuarios, autenticación mediante doble token (Access JWT RS256 15m +
+    Refresh Token 7d persistido para revocación), exposición de claves públicas JWKS y
+    administración de estado de cuentas.
+
+servers:
+  - url: http://localhost:8080
+    description: API Gateway (único punto de acceso público)
+  - url: http://servicio-identidad:3001
+    description: Servicio de Identidad (red privada interna de Docker)
+
+tags:
+  - name: JWKS
+    description: Exposición de claves públicas RSA para validación local de JWT
+  - name: Autenticación
+    description: Registro, login, renovación y revocación de tokens
+  - name: Usuarios
+    description: Gestión administrativa de cuentas de usuarios (solo rol admin)
+
+paths:
+  /.well-known/jwks.json:
+    get:
+      tags: [JWKS]
+      summary: Obtener conjunto de claves públicas JWKS
+      description: >
+        Endpoint público interno consumido por el API Gateway y el Servicio de Ventas
+        para validar localmente la firma RS256 de los Access Tokens (ADR 1, ADR 3, ADR 4).
+      operationId: obtenerJwks
+      parameters:
+        - $ref: '#/components/parameters/XRequestIdHeader'
+      responses:
+        '200':
+          description: Conjunto de claves públicas RSA en formato JWK Set
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JwksResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/auth/registro:
+    post:
+      tags: [Autenticación]
+      summary: Registrar un nuevo usuario cliente
+      description: >
+        Crea una cuenta con rol `cliente` en estado `inactivo`. Un administrador deberá
+        activarla mediante `PATCH /v1/usuarios/{id}` antes de que el usuario pueda iniciar sesión.
+      operationId: registrarUsuario
+      parameters:
+        - $ref: '#/components/parameters/XRequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistroRequest'
+      responses:
+        '201':
+          description: Usuario registrado en estado inactivo
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsuarioResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: El correo electrónico ya se encuentra registrado
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/auth/login:
+    post:
+      tags: [Autenticación]
+      summary: Iniciar sesión y obtener par de tokens
+      description: >
+        Valida credenciales de un usuario activo y emite un Access Token JWT firmado con RS256
+        (vigencia 15 minutos, claims `sub`, `name`, `rol`, `kid`) y un Refresh Token
+        (vigencia 7 días, persistido en MongoDB).
+      operationId: iniciarSesion
+      parameters:
+        - $ref: '#/components/parameters/XRequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Autenticación exitosa
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: La cuenta existe pero se encuentra inactiva o desactivada
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/auth/refresh:
+    post:
+      tags: [Autenticación]
+      summary: Renovar Access Token con Refresh Token
+      description: >
+        Verifica que el Refresh Token exista en MongoDB, no haya expirado y pertenezca a un
+        usuario activo, emitiendo un nuevo Access Token JWT RS256.
+      operationId: refrescarToken
+      parameters:
+        - $ref: '#/components/parameters/XRequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Token renovado correctamente
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/auth/logout:
+    post:
+      tags: [Autenticación]
+      summary: Cerrar sesión y revocar Refresh Token
+      description: Elimina el Refresh Token de MongoDB para impedir futuras renovaciones.
+      operationId: cerrarSesion
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+      responses:
+        '204':
+          description: Sesión cerrada y refresh token revocado
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/usuarios:
+    get:
+      tags: [Usuarios]
+      summary: Listar usuarios por estado
+      description: >
+        Permite a un administrador listar usuarios, filtrando opcionalmente por estado
+        (por ejemplo, `GET /v1/usuarios?estado=inactivo` para revisar altas pendientes).
+      operationId: listarUsuarios
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestIdHeader'
+        - name: estado
+          in: query
+          required: false
+          description: Filtro opcional por estado de la cuenta
+          schema:
+            type: string
+            enum: [activo, inactivo]
+      responses:
+        '200':
+          description: Listado de usuarios
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UsuarioResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/usuarios/{id}:
+    patch:
+      tags: [Usuarios]
+      summary: Activar o desactivar un usuario
+      description: >
+        Actualiza el estado de una cuenta (`activo` o `inactivo`). Solo accesible por rol `admin`.
+        Cuando se cambia el estado a `inactivo`, el servicio elimina todos los Refresh Tokens
+        persistidos del usuario en MongoDB para revocar sesiones activas.
+      operationId: actualizarEstadoUsuario
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestIdHeader'
+        - name: id
+          in: path
+          required: true
+          description: Identificador único del usuario en MongoDB
+          schema:
+            type: string
+            example: 673f1a9c2b8e4f0012a4c901
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActualizarEstadoUsuarioRequest'
+      responses:
+        '200':
+          description: Estado de usuario actualizado
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsuarioResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access Token JWT firmado con RS256 (claims sub, name, rol, kid).
+
+  parameters:
+    XRequestIdHeader:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: Identificador de trazabilidad propagado de punta a punta entre Gateway y servicios.
+      schema:
+        type: string
+        format: uuid
+        example: 550e8400-e29b-41d4-a716-446655440000
+
+  headers:
+    XRequestId:
+      description: Identificador de trazabilidad de la petición
+      schema:
+        type: string
+        format: uuid
+    RetryAfter:
+      description: Segundos sugeridos de espera antes de reintentar
+      schema:
+        type: integer
+        example: 30
+
+  schemas:
+    JwksResponse:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            required: [kty, use, alg, kid, n, e]
+            properties:
+              kty:
+                type: string
+                example: RSA
+              use:
+                type: string
+                example: sig
+              alg:
+                type: string
+                example: RS256
+              kid:
+                type: string
+                example: uch-fyd-rsa-key-1
+              n:
+                type: string
+                description: Módulo RSA codificado en Base64URL
+              e:
+                type: string
+                example: AQAB
+                description: Exponente público RSA codificado en Base64URL
+
+    RegistroRequest:
+      type: object
+      required: [nombre, email, password]
+      properties:
+        nombre:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Ferretería El Tornillo S.R.L.
+        email:
+          type: string
+          format: email
+          example: compras@eltornillo.com.ar
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 100
+          example: ClaveSegura123
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: compras@eltornillo.com.ar
+        password:
+          type: string
+          format: password
+          example: ClaveSegura123
+
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+    LogoutRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+    ActualizarEstadoUsuarioRequest:
+      type: object
+      required: [estado]
+      properties:
+        estado:
+          type: string
+          enum: [activo, inactivo]
+          example: activo
+
+    UsuarioResponse:
+      type: object
+      required: [id, nombre, email, rol, estado, creadoEn]
+      properties:
+        id:
+          type: string
+          example: 673f1a9c2b8e4f0012a4c901
+        nombre:
+          type: string
+          example: Ferretería El Tornillo S.R.L.
+        email:
+          type: string
+          format: email
+          example: compras@eltornillo.com.ar
+        rol:
+          type: string
+          enum: [cliente, admin]
+          example: cliente
+        estado:
+          type: string
+          enum: [activo, inactivo]
+          example: inactivo
+        creadoEn:
+          type: string
+          format: date-time
+          example: '2026-11-26T10:30:00Z'
+
+    AuthTokensResponse:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresIn, usuario]
+      properties:
+        accessToken:
+          type: string
+          description: JWT RS256 con vigencia de 15 minutos
+        refreshToken:
+          type: string
+          description: Token de refresco persistido en MongoDB con vigencia de 7 días
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          description: Tiempo de vida del Access Token en segundos
+          example: 900
+        usuario:
+          $ref: '#/components/schemas/UsuarioResponse'
+
+    ProblemDetails:
+      type: object
+      description: Formato uniforme de errores según RFC 9457 (application/problem+json)
+      required: [type, title, status, detail, instance, requestId]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://uch-fyd.local/problemas/credenciales-invalidas
+        title:
+          type: string
+          example: Credenciales inválidas
+        status:
+          type: integer
+          example: 401
+        detail:
+          type: string
+          example: El correo electrónico o la contraseña son incorrectos.
+        instance:
+          type: string
+          example: /v1/auth/login
+        requestId:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+
+  responses:
+    BadRequest:
+      description: Petición mal formada o error de validación
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Unauthorized:
+      description: No autenticado o token inválido/expirado
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Forbidden:
+      description: Acceso denegado por falta de permisos o cuenta inactiva
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    NotFound:
+      description: Recurso no encontrado
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    TooManyRequests:
+      description: Límite de peticiones excedido (Rate Limiting en API Gateway)
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    InternalServerError:
+      description: Error interno inesperado del servidor
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'

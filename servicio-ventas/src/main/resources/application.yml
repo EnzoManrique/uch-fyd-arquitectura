@@ -1,0 +1,64 @@
+﻿server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: servicio-ventas
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://postgres:5432/uch_fyd_ventas}
+    username: ${SPRING_DATASOURCE_USERNAME:ventas_admin}
+    password: ${SPRING_DATASOURCE_PASSWORD:ventas_pass_dev}
+    driver-class-name: org.postgresql.Driver
+
+  sql:
+    init:
+      mode: always
+      continue-on-error: false
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          time_zone: UTC
+
+# Logs estructurados en JSON (nativo en Spring Boot 3.4) con propagación de requestId desde MDC
+logging:
+  structured:
+    format:
+      console: logstash
+  level:
+    root: INFO
+    com.uchfyd.ventas: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+# Configuración específica del Servicio de Ventas
+ventas:
+  jwks:
+    uri: ${JWKS_URI:http://servicio-identidad:3001/.well-known/jwks.json}
+    cache-ttl-segundos: 300
+    connect-timeout-ms: 2000
+    read-timeout-ms: 2000
+  ia:
+    api-key: ${AI_API_KEY:}
+    model: ${AI_MODEL:gemini-2.5-flash}
+    base-url: https://generativelanguage.googleapis.com
+    connect-timeout-ms: 3000
+    read-timeout-ms: 10000
+  catalogo:
+    cache-ttl-segundos: 15
+    max-pagina-tamano: 50
+
+

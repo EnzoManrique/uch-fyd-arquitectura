@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UCH-FyD — Ferretería Mayorista</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Barra superior visible solo en móvil/tablet para abrir menú o carrito -->
+  <header class="mobile-topbar">
+    <button id="btn-toggle-sidebar" class="btn btn-ghost btn-icon" type="button" aria-label="Abrir navegación">
+      ☰ Menú
+    </button>
+    <div class="mobile-brand">
+      <span class="brand-dot"></span>
+      <strong>UCH-FyD</strong>
+    </div>
+    <button id="btn-toggle-cart" class="btn btn-amber btn-sm" type="button" aria-label="Abrir pedido">
+      Pedido (<span id="mobile-cart-count">0</span>)
+    </button>
+  </header>
+
+  <div id="mobile-backdrop" class="mobile-backdrop oculto"></div>
+
+  <!-- Layout principal de 3 zonas en escritorio -->
+  <div class="app-layout">
+    <!-- ZONA 1: Barra lateral izquierda -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="brand-title">UCH-FyD</h1>
+            <p class="brand-subtitle">Ferretería Mayorista</p>
+          </div>
+        </div>
+        <button id="btn-close-sidebar" class="btn btn-ghost btn-sm mobile-only" type="button">✕</button>
+      </div>
+
+      <nav class="nav-menu" aria-label="Navegación principal">
+        <button class="nav-item active" data-vista="catalogo" type="button">
+          <span class="nav-indicator"></span>
+          Catálogo
+        </button>
+        <button class="nav-item" data-vista="pedidos" type="button">
+          <span class="nav-indicator"></span>
+          Mis Pedidos
+        </button>
+        <button id="nav-admin" class="nav-item oculto" data-vista="admin" type="button">
+          <span class="nav-indicator"></span>
+          Panel Admin
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="gateway-pill" title="Único punto de contacto (ADR 7)">
+          <span class="status-dot"></span>
+          <span id="gateway-url-label" class="mono">Gateway: localhost:8088</span>
+        </div>
+
+        <!-- Estado de sesión: invitado -->
+        <div id="sesion-invitado" class="session-box">
+          <p class="session-hint">Iniciá sesión para usar el Asistente IA y confirmar pedidos.</p>
+          <button id="btn-abrir-login" class="btn btn-amber btn-full" type="button">
+            Iniciar sesión
+          </button>
+          <button id="btn-abrir-registro" class="btn btn-outline btn-full" type="button">
+            Registrarse
+          </button>
+        </div>
+
+        <!-- Estado de sesión: autenticado -->
+        <div id="sesion-activa" class="session-box oculto">
+          <div class="session-user">
+            <div class="session-name-row">
+              <strong id="usuario-nombre">-</strong>
+              <span id="usuario-rol" class="badge badge-cyan">cliente</span>
+            </div>
+            <span id="usuario-email" class="session-email">-</span>
+          </div>
+          <button id="btn-logout" class="btn btn-outline btn-full" type="button">
+            Cerrar sesión
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ZONA 2: Área central -->
+    <main class="main-content">
+      <!-- Banner de modo degradado (429 Rate Limit / 503 Servicio no disponible) -->
+      <div id="banner-degradado" class="alert alert-warning oculto" role="alert">
+        <div class="alert-header">
+          <strong>Modo degradado (solo lectura)</strong>
+          <span id="banner-degradado-timer" class="mono badge badge-amber"></span>
+        </div>
+        <p id="banner-degradado-texto"></p>
+      </div>
+
+      <!-- Notificaciones globales -->
+      <div id="notificacion-global" class="alert oculto" role="status"></div>
+
+      <!-- VISTA 1: CATÁLOGO + ASISTENTE IA -->
+      <section id="vista-catalogo" class="vista">
+        <!-- Bloque destacado: Asistente de Compras IA -->
+        <section class="card ia-card" aria-labelledby="ia-titulo">
+          <div class="ia-header">
+            <div>
+              <div class="ia-title-row">
+                <span class="ia-chip">ASISTENTE IA</span>
+                <h2 id="ia-titulo">Asistente de Compras IA</h2>
+              </div>
+              <p class="text-muted">
+                Describí lo que necesitás en lenguaje natural y recibí una propuesta con artículos reales y stock disponible.
+              </p>
+            </div>
+          </div>
+
+          <form id="form-asistente" class="ia-form">
+            <div class="ia-inputs">
+              <div class="field field-grow">
+                <label for="ia-consulta">Necesidad de materiales</label>
+                <input
+                  id="ia-consulta"
+                  type="text"
+                  minlength="5"
+                  maxlength="500"
+                  required
+                  placeholder="Ej: Necesito armar una bajada de agua con caños de PVC de 110mm y 2 surtidores"
+                >
+              </div>
+              <div class="field field-budget">
+                <label for="ia-presupuesto">Presupuesto máx. (opcional)</label>
+                <input
+                  id="ia-presupuesto"
+                  type="number"
+                  min="1"
+                  step="any"
+                  placeholder="Ej: 80000"
+                >
+              </div>
+            </div>
+            <div class="ia-actions">
+              <span id="ia-auth-aviso" class="text-muted text-sm oculto">
+                Requiere iniciar sesión para consultar el asistente.
+              </span>
+              <button id="btn-consultar-ia" class="btn btn-cyan" type="submit">
+                Consultar
+              </button>
+            </div>
+          </form>
+
+          <!-- Resultado de la recomendación -->
+          <div id="ia-resultado" class="ia-result oculto">
+            <div class="ia-result-header">
+              <div class="ia-result-meta">
+                <span id="ia-origen-badge" class="badge">IA</span>
+                <span id="ia-request-id" class="mono text-xs text-muted"></span>
+              </div>
+              <strong id="ia-importe" class="mono ia-total"></strong>
+            </div>
+            <p id="ia-explicacion" class="ia-explanation"></p>
+            <div id="ia-items-lista" class="ia-items"></div>
+            <div class="ia-result-footer">
+              <button id="btn-cargar-propuesta" class="btn btn-amber" type="button">
+                Cargar propuesta al pedido
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Catálogo de artículos -->
+        <section class="catalog-section" aria-labelledby="catalogo-titulo">
+          <div class="section-toolbar">
+            <div>
+              <h2 id="catalogo-titulo">Catálogo de Artículos</h2>
+              <p id="catalogo-meta" class="text-muted text-sm">Cargando catálogo...</p>
+            </div>
+
+            <form id="form-buscar-catalogo" class="search-bar">
+              <input
+                id="input-busqueda"
+                type="search"
+                placeholder="Buscar por código, nombre o categoría..."
+                aria-label="Buscar artículos"
+              >
+              <button class="btn btn-outline" type="submit">Buscar</button>
+              <button id="btn-limpiar-busqueda" class="btn btn-ghost oculto" type="button">Limpiar</button>
+            </form>
+          </div>
+
+          <div id="catalogo-grid" class="catalog-grid"></div>
+
+          <div id="catalogo-paginacion" class="pagination oculto">
+            <button id="btn-pag-anterior" class="btn btn-outline btn-sm" type="button">← Anterior</button>
+            <span id="catalogo-pag-info" class="mono text-sm text-muted">Página 1 de 1</span>
+            <button id="btn-pag-siguiente" class="btn btn-outline btn-sm" type="button">Siguiente →</button>
+          </div>
+        </section>
+      </section>
+
+      <!-- VISTA 2: MIS PEDIDOS -->
+      <section id="vista-pedidos" class="vista oculto" aria-labelledby="pedidos-titulo">
+        <div class="section-toolbar">
+          <div>
+            <h2 id="pedidos-titulo">Mis Pedidos</h2>
+            <p class="text-muted text-sm">Historial de pedidos confirmados a través del API Gateway.</p>
+          </div>
+          <button id="btn-recargar-pedidos" class="btn btn-outline btn-sm" type="button">
+            Actualizar
+          </button>
+        </div>
+
+        <div id="pedidos-contenedor" class="orders-list"></div>
+
+        <div id="pedidos-paginacion" class="pagination oculto">
+          <button id="btn-ped-anterior" class="btn btn-outline btn-sm" type="button">← Anterior</button>
+          <span id="pedidos-pag-info" class="mono text-sm text-muted">Página 1 de 1</span>
+          <button id="btn-ped-siguiente" class="btn btn-outline btn-sm" type="button">Siguiente →</button>
+        </div>
+      </section>
+
+      <!-- VISTA 3: PANEL ADMIN (visible solo para rol admin) -->
+      <section id="vista-admin" class="vista oculto" aria-labelledby="admin-titulo">
+        <div class="section-toolbar">
+          <div>
+            <h2 id="admin-titulo">Panel de Administración</h2>
+            <p class="text-muted text-sm">Aprobación de cuentas de clientes y mantenimiento de artículos.</p>
+          </div>
+        </div>
+
+        <!-- Subsección: Usuarios inactivos -->
+        <section class="card admin-card">
+          <div class="card-header-row">
+            <div>
+              <h3>Usuarios inactivos (altas pendientes)</h3>
+              <p class="text-muted text-sm">Al activar una cuenta, el cliente podrá iniciar sesión y realizar pedidos.</p>
+            </div>
+            <div class="inline-actions">
+              <select id="admin-filtro-usuarios" class="input-select" aria-label="Filtrar usuarios">
+                <option value="inactivo" selected>Solo inactivos</option>
+                <option value="">Todos los usuarios</option>
+              </select>
+              <button id="btn-recargar-usuarios" class="btn btn-outline btn-sm" type="button">Actualizar</button>
+            </div>
+          </div>
+          <div id="admin-usuarios-lista" class="table-wrapper"></div>
+        </section>
+
+        <!-- Subsección: Alta y edición de artículos -->
+        <section class="card admin-card">
+          <div class="card-header-row">
+            <div>
+              <h3 id="admin-form-titulo">Alta de artículo</h3>
+              <p class="text-muted text-sm">
+                Creá un artículo nuevo (<span class="mono">POST /v1/articulos</span>) o seleccioná uno existente para editar stock y precio (<span class="mono">PUT /v1/articulos/{codigo}</span>).
+              </p>
+            </div>
+            <button id="btn-cancelar-edicion" class="btn btn-ghost btn-sm oculto" type="button">
+              Cancelar edición
+            </button>
+          </div>
+
+          <form id="form-admin-articulo" class="admin-form">
+            <input id="art-modo-edicion" type="hidden" value="">
+            <input id="art-version" type="hidden" value="">
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="art-codigo">Código</label>
+                <input id="art-codigo" type="text" minlength="2" maxlength="50" required placeholder="Ej: PVC-110-4M">
+              </div>
+              <div class="field">
+                <label for="art-nombre">Nombre</label>
+                <input id="art-nombre" type="text" minlength="2" maxlength="150" required placeholder="Caño PVC 110mm x 4m">
+              </div>
+              <div class="field">
+                <label for="art-categoria">Categoría</label>
+                <input id="art-categoria" type="text" maxlength="80" required placeholder="Cañerías PVC">
+              </div>
+              <div class="field">
+                <label for="art-precio">Precio unitario ($)</label>
+                <input id="art-precio" type="number" min="0.01" step="0.01" required placeholder="18500">
+              </div>
+              <div class="field">
+                <label for="art-stock">Stock</label>
+                <input id="art-stock" type="number" min="0" step="1" required placeholder="50">
+              </div>
+              <div class="field field-checkbox">
+                <label class="checkbox-label">
+                  <input id="art-activo" type="checkbox" checked>
+                  <span>Artículo activo en catálogo</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="field field-spaced">
+              <label for="art-imagen-url">URL de imagen (opcional)</label>
+              <input
+                id="art-imagen-url"
+                type="text"
+                maxlength="500"
+                placeholder="/assets/productos/pvc.svg o https://... (vacío usa el SVG del rubro)"
+              >
+            </div>
+
+            <div class="field">
+              <label for="art-descripcion">Descripción</label>
+              <textarea id="art-descripcion" rows="2" maxlength="500" placeholder="Detalle técnico del material..."></textarea>
+            </div>
+
+            <div class="form-footer">
+              <span id="admin-art-mensaje" class="text-sm"></span>
+              <button id="btn-guardar-articulo" class="btn btn-amber" type="submit">
+                Crear artículo
+              </button>
+            </div>
+          </form>
+
+          <hr class="divider">
+
+          <div class="card-header-row">
+            <h4>Artículos existentes (clic en Editar para modificar stock o precio)</h4>
+            <button id="btn-recargar-admin-articulos" class="btn btn-ghost btn-sm" type="button">Recargar</button>
+          </div>
+          <div id="admin-articulos-lista" class="table-wrapper"></div>
+        </section>
+      </section>
+    </main>
+
+    <!-- ZONA 3: Panel derecho fijo — Resumen del Pedido -->
+    <aside id="cart-panel" class="cart-panel" aria-label="Resumen del Pedido">
+      <div class="cart-header">
+        <div>
+          <h2>Resumen del Pedido</h2>
+          <p class="text-muted text-xs"><span id="cart-items-count">0</span> ítems seleccionados</p>
+        </div>
+        <div class="inline-actions">
+          <button id="btn-vaciar-carrito" class="btn btn-ghost btn-xs oculto" type="button">Vaciar</button>
+          <button id="btn-close-cart" class="btn btn-ghost btn-sm mobile-only" type="button">✕</button>
+        </div>
+      </div>
+
+      <!-- Feedback de confirmación o error del pedido -->
+      <div id="pedido-feedback" class="alert oculto" role="status"></div>
+
+      <div id="cart-items" class="cart-items">
+        <div class="empty-state">
+          <p>Tu pedido está vacío.</p>
+          <p class="text-xs text-muted">Añadí artículos del catálogo o cargá una propuesta del Asistente IA.</p>
+        </div>
+      </div>
+
+      <div class="cart-footer">
+        <div class="summary-row">
+          <span class="text-muted">Subtotal</span>
+          <span id="cart-subtotal" class="mono">$ 0,00</span>
+        </div>
+        <div class="summary-row summary-total">
+          <span>Total estimado</span>
+          <strong id="cart-total" class="mono">$ 0,00</strong>
+        </div>
+
+        <button id="btn-confirmar-pedido" class="btn btn-amber btn-full btn-lg" type="button" disabled>
+          Confirmar Pedido
+        </button>
+        <p class="text-xs text-muted cart-note">
+          Cada confirmación genera una <span class="mono">Idempotency-Key</span> única y valida stock real en PostgreSQL.
+        </p>
+      </div>
+    </aside>
+  </div>
+
+  <!-- MODAL DE AUTENTICACIÓN (Login / Registro) -->
+  <div id="modal-auth" class="modal oculto" role="dialog" aria-modal="true" aria-labelledby="modal-auth-titulo">
+    <div class="modal-dialog card">
+      <div class="modal-header">
+        <h2 id="modal-auth-titulo">Acceso a UCH-FyD</h2>
+        <button id="btn-cerrar-modal-auth" class="btn btn-ghost btn-sm" type="button" aria-label="Cerrar">✕</button>
+      </div>
+
+      <div class="tabs">
+        <button id="tab-login" class="tab active" type="button">Iniciar sesión</button>
+        <button id="tab-registro" class="tab" type="button">Registrarse</button>
+      </div>
+
+      <div id="auth-feedback" class="alert oculto" role="alert"></div>
+
+      <!-- Formulario Login -->
+      <form id="form-login" class="auth-form">
+        <div class="field">
+          <label for="login-email">Correo electrónico</label>
+          <input id="login-email" type="email" required autocomplete="email" placeholder="cliente@ferreteria.com">
+        </div>
+        <div class="field">
+          <label for="login-password">Contraseña</label>
+          <input id="login-password" type="password" required autocomplete="current-password" placeholder="••••••••">
+        </div>
+        <button id="btn-submit-login" class="btn btn-amber btn-full" type="submit">
+          Ingresar
+        </button>
+      </form>
+
+      <!-- Formulario Registro -->
+      <form id="form-registro" class="auth-form oculto">
+        <div class="field">
+          <label for="reg-nombre">Nombre o Razón Social</label>
+          <input id="reg-nombre" type="text" minlength="2" maxlength="100" required placeholder="Ferretería El Tornillo S.R.L.">
+        </div>
+        <div class="field">
+          <label for="reg-email">Correo electrónico</label>
+          <input id="reg-email" type="email" required autocomplete="email" placeholder="compras@eltornillo.com">
+        </div>
+        <div class="field">
+          <label for="reg-password">Contraseña (mínimo 8 caracteres)</label>
+          <input id="reg-password" type="password" minlength="8" maxlength="100" required autocomplete="new-password" placeholder="Mínimo 8 caracteres">
+        </div>
+        <p class="text-xs text-muted">
+          Las cuentas nuevas se crean en estado <strong>inactivo</strong> hasta que un administrador las apruebe.
+        </p>
+        <button id="btn-submit-registro" class="btn btn-amber btn-full" type="submit">
+          Crear cuenta
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Scripts Vanilla mínimos: api.js (comunicación exclusiva con Gateway) y app.js (UI y estado) -->
+  <script src="api.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
