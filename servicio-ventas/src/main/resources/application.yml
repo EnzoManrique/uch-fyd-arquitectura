@@ -54,8 +54,8 @@ ventas:
     read-timeout-ms: ${JWKS_READ_TIMEOUT_MS:60000}
   ia:
     api-key: ${AI_API_KEY:}
-    model: ${AI_MODEL:gemini-2.5-flash}
-    base-url: https://generativelanguage.googleapis.com
+    model: ${AI_MODEL:google/gemini-2.5-flash}
+    base-url: ${AI_BASE_URL:https://ai-gateway.vercel.sh}
     connect-timeout-ms: 3000
     read-timeout-ms: 10000
   catalogo:

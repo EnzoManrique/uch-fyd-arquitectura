@@ -3,6 +3,7 @@ package com.uchfyd.ventas.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -12,12 +13,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Cliente mínimo de la API REST de Gemini (generateContent) con RestClient.
- * Cualquier problema (sin clave, timeout, HTTP != 2xx, JSON inválido) se propaga como
- * IaNoDisponibleException para que el servicio active el fallback.
+ * Cliente mínimo de Vercel AI Gateway (formato compatible con OpenAI Chat Completions)
+ * usando RestClient. Cualquier problema (sin clave, timeout, HTTP != 2xx, JSON inválido)
+ * se propaga como IaNoDisponibleException para que AsistenteComprasService active el fallback.
  */
 @Component
 public class GeminiClient {
+
+    private static final String URL_BASE_DEFECTO = "https://ai-gateway.vercel.sh";
+    private static final String MODELO_DEFECTO = "google/gemini-2.5-flash";
 
     /** Falla controlada del proveedor de IA. */
     public static class IaNoDisponibleException extends RuntimeException {
@@ -34,15 +38,15 @@ public class GeminiClient {
     public GeminiClient(
             ObjectMapper objectMapper,
             @Value("${ventas.ia.api-key:}") String apiKey,
-            @Value("${ventas.ia.model:gemini-2.5-flash}") String modelo,
-            @Value("${ventas.ia.base-url:https://generativelanguage.googleapis.com}") String baseUrl,
+            @Value("${ventas.ia.model:google/gemini-2.5-flash}") String modelo,
+            @Value("${ventas.ia.base-url:https://ai-gateway.vercel.sh}") String baseUrl,
             @Value("${ventas.ia.connect-timeout-ms:3000}") int connectTimeoutMs,
             @Value("${ventas.ia.read-timeout-ms:10000}") int readTimeoutMs
     ) {
         this.objectMapper = objectMapper;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
-        this.modelo = normalizarModelo(modelo);
-        String baseLimpia = (baseUrl == null ? "https://generativelanguage.googleapis.com" : baseUrl.trim())
+        this.modelo = (modelo == null || modelo.isBlank()) ? MODELO_DEFECTO : modelo.trim();
+        String baseLimpia = (baseUrl == null || baseUrl.isBlank() ? URL_BASE_DEFECTO : baseUrl.trim())
                 .replaceAll("/+$", "");
         // Timeouts: el Gateway corta a los 15s, así que Ventas debe rendirse antes (10s).
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
@@ -60,44 +64,33 @@ public class GeminiClient {
         if (!estaConfigurado()) {
             throw new IaNoDisponibleException("AI_API_KEY no configurada", null);
         }
-        // Formato oficial de Google AI Studio: {"contents": [{"parts": [{"text": "..."}]}]}
+        // Formato compatible con OpenAI (Vercel AI Gateway):
+        // {"model": "{AI_MODEL}", "messages": [{"role": "user", "content": "..."}]}
         Map<String, Object> cuerpo = Map.of(
-                "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt))))
+                "model", modelo,
+                "messages", List.of(Map.of("role", "user", "content", prompt))
         );
         try {
             JsonNode respuesta = restClient.post()
-                    .uri("/v1beta/models/{modelo}:generateContent", modelo)
+                    .uri("/v1/chat/completions")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .header("X-goog-api-key", apiKey)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
                     .body(cuerpo)
                     .retrieve()
                     .body(JsonNode.class);
-            String texto = respuesta.path("candidates").path(0).path("content").path("parts").path(0)
-                    .path("text").asText("");
+            if (respuesta == null) {
+                throw new IaNoDisponibleException("Vercel AI Gateway devolvió una respuesta vacía", null);
+            }
+            String texto = respuesta.path("choices").path(0).path("message").path("content").asText("");
             if (texto.isBlank()) {
-                throw new IaNoDisponibleException("Gemini devolvió una respuesta vacía", null);
+                throw new IaNoDisponibleException("Vercel AI Gateway devolvió una respuesta vacía", null);
             }
             return objectMapper.readTree(limpiarMarkdown(texto));
         } catch (IaNoDisponibleException e) {
             throw e;
         } catch (Exception e) {
-            throw new IaNoDisponibleException("Falla al consultar Gemini: " + e.getClass().getSimpleName(), e);
+            throw new IaNoDisponibleException("Falla al consultar Vercel AI Gateway: " + e.getClass().getSimpleName(), e);
         }
-    }
-
-    /** Limpia espacios y evita duplicar el prefijo "models/" si viene incluido en AI_MODEL. */
-    private static String normalizarModelo(String modelo) {
-        String limpio = modelo == null ? "" : modelo.trim();
-        while (limpio.startsWith("/")) {
-            limpio = limpio.substring(1);
-        }
-        if (limpio.startsWith("models/")) {
-            limpio = limpio.substring("models/".length());
-        }
-        if (limpio.endsWith(":generateContent")) {
-            limpio = limpio.substring(0, limpio.length() - ":generateContent".length());
-        }
-        return limpio.isEmpty() ? "gemini-2.5-flash" : limpio;
     }
 
     /** Por si el modelo envuelve el JSON en ```json ... ``` */
